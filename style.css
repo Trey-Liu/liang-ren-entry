@@ -44,13 +44,45 @@ input:not([type=file]), textarea { width: 100%; padding: 11px 13px; color: var(-
 .timeline { min-height: 0; overflow: auto; padding: 16px clamp(13px, 4vw, 34px) 25px; overscroll-behavior: contain; }
 .older { display: block; margin: 0 auto 10px; }
 .empty { text-align: center; color: var(--muted); margin-top: 18vh; }
-#messages { display: grid; gap: 12px; }
-.message { max-width: min(83%, 480px); justify-self: start; min-width: 0; }
-.message.mine { justify-self: end; }
-.meta { font-size: .73rem; color: var(--muted); margin: 0 0 4px 2px; }
-.mine .meta { text-align: right; margin-right: 2px; }
-.bubble { padding: 8px 12px; border: 1px solid var(--line); border-radius: 5px 14px 14px; background: var(--surface); overflow-wrap: anywhere; white-space: pre-wrap; }
-.mine .bubble { background: var(--accent); border-color: var(--accent); color: var(--accent-ink); border-radius: 14px 5px 14px 14px; }
+#messages { display: flex; flex-direction: column; gap: 14px; }
+.message {
+  align-self: flex-start;
+  width: fit-content;
+  max-width: min(82%, 480px);
+  min-width: 0;
+}
+.message.mine { align-self: flex-end; }
+.meta { font-size: .73rem; color: var(--muted); margin: 0 2px 4px; }
+.mine .meta { text-align: right; }
+.bubble {
+  --bubble-fill: var(--surface);
+  --bubble-edge: var(--line);
+  position: relative;
+  padding: 8px 12px;
+  border: 1px solid var(--bubble-edge);
+  border-radius: 6px 14px 14px;
+  background: var(--bubble-fill);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
+}
+.bubble::before {
+  content: "";
+  position: absolute;
+  top: 8px;
+  left: -6px;
+  width: 6px;
+  height: 8px;
+  background: var(--bubble-fill);
+  clip-path: polygon(0 0, 100% 0, 100% 100%);
+  pointer-events: none;
+}
+.mine .bubble {
+  --bubble-fill: var(--accent);
+  --bubble-edge: var(--accent);
+  border-radius: 14px 6px 14px 14px;
+  color: var(--accent-ink);
+}
+.mine .bubble::before { left: auto; right: -6px; transform: scaleX(-1); }
 .media-button { display: block; text-align: left; width: 100%; font-weight: 650; color: var(--ink); }
 .media-button small { display: block; opacity: .82; font-weight: 400; }
 .composer { padding: 9px 12px max(12px, env(safe-area-inset-bottom)); background: var(--panel); border-top: 1px solid var(--line); }
