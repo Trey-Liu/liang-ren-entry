@@ -188,9 +188,40 @@ el('older').addEventListener('click', async () => {
   }
 });
 
+const originalPhoto = document.createElement('button');
+originalPhoto.type = 'button';
+originalPhoto.className = 'quiet';
+originalPhoto.hidden = true;
+originalPhoto.textContent = '原图';
+originalPhoto.setAttribute('aria-pressed', 'false');
+el('remove-file').before(originalPhoto);
+
+const compactPhotoTypes = new Set(['image/jpeg', 'image/png']);
+const compactPhotoThreshold = 384 * 1024;
+const photoLongEdge = 1920;
+
+function canOptimizePhoto(item) {
+  return item && compactPhotoTypes.has(item.type) && item.file.size > compactPhotoThreshold;
+}
+
+function updatePhotoMode() {
+  originalPhoto.hidden = !canOptimizePhoto(attachment);
+  originalPhoto.disabled = Boolean(attachment?.upload);
+  const enabled = Boolean(attachment?.original);
+  originalPhoto.setAttribute('aria-pressed', String(enabled));
+  originalPhoto.textContent = enabled ? '已选原图' : '原图';
+}
+
+originalPhoto.addEventListener('click', () => {
+  if (!canOptimizePhoto(attachment) || attachment.upload) return;
+  attachment.original = !attachment.original;
+  updatePhotoMode();
+});
+
 function setAttachment(value) {
   attachment = value;
   el('attachment').hidden = !value;
+  updatePhotoMode();
   el('filename').textContent = value ? value.file.name + ' · ' + formatSize(value.file.size) : '';
   const preview = el('recording-preview');
   preview.pause();
@@ -312,18 +343,76 @@ function toBase64(blob) {
   });
 }
 
+async function isStillPng(file) {
+  const header = new DataView(await file.slice(0, 128 * 1024).arrayBuffer());
+  if (header.byteLength < 8 || header.getUint32(0) !== 0x89504e47 ||
+      header.getUint32(4) !== 0x0d0a1a0a) return false;
+  for (let offset = 8; offset + 12 <= header.byteLength;) {
+    const type = header.getUint32(offset + 4);
+    if (type === 0x6163544c) return false; // acTL marks an animated PNG.
+    if (type === 0x49444154) return true;  // acTL must precede the first IDAT chunk.
+    offset += 12 + header.getUint32(offset);
+  }
+  return false;
+}
+
+async function optimizePhoto(item) {
+  const { file, type } = item;
+  if (!canOptimizePhoto(item) || item.original) return { file, type };
+  let url;
+  let canvas;
+  try {
+    if (type === 'image/png' && !await isStillPng(file)) return { file, type };
+    // Some file pickers supply an empty MIME type even when the extension is known.
+    url = URL.createObjectURL(file.type === type ? file : file.slice(0, file.size, type));
+    const image = new Image();
+    image.src = url;
+    await image.decode();
+    if (!image.naturalWidth || !image.naturalHeight) return { file, type };
+    const scale = Math.min(1, photoLongEdge / Math.max(image.naturalWidth, image.naturalHeight));
+    canvas = document.createElement('canvas');
+    canvas.width = Math.max(1, Math.round(image.naturalWidth * scale));
+    canvas.height = Math.max(1, Math.round(image.naturalHeight * scale));
+    const context = canvas.getContext('2d');
+    if (!context) return { file, type };
+    context.drawImage(image, 0, 0, canvas.width, canvas.height);
+    const format = type === 'image/png' ? 'image/webp' : 'image/jpeg';
+    const compressed = await new Promise(resolve => canvas.toBlob(resolve, format, 0.82));
+    const extensions = { 'image/jpeg': 'jpg', 'image/png': 'png', 'image/webp': 'webp' };
+    if (!compressed?.size || compressed.size >= file.size || !extensions[compressed.type]) {
+      return { file, type };
+    }
+    const stem = file.name.replace(/\.[^.]+$/, '');
+    const name = compressed.type === type ? file.name : stem + '.' + extensions[compressed.type];
+    return { file: new File([compressed], name, { type: compressed.type }), type: compressed.type };
+  } catch {
+    return { file, type };
+  } finally {
+    if (url) URL.revokeObjectURL(url);
+    if (canvas) canvas.width = canvas.height = 0;
+  }
+}
+
 async function sendAttachment(item) {
-  const total = Math.ceil(item.file.size / chunkSize);
+  if (!item.upload) {
+    if (canOptimizePhoto(item) && !item.original) el('send').textContent = '压缩中';
+    item.upload = await optimizePhoto(item);
+  }
+  const { file, type } = item.upload;
+  if (file !== item.file) {
+    el('filename').textContent = file.name + ' · ' + formatSize(file.size);
+  }
+  const total = Math.ceil(file.size / chunkSize);
   while (item.uploaded < total) {
     const part = item.uploaded;
-    el('send').textContent = Math.floor(100 * part / total) + '%';
-    const data = await toBase64(item.file.slice(part * chunkSize, (part + 1) * chunkSize));
+    el('send').textContent = total === 1 ? '上传中' : Math.floor(100 * part / total) + '%';
+    const data = await toBase64(file.slice(part * chunkSize, (part + 1) * chunkSize));
     await request('upload', { data: { id: item.id, part, data } });
     item.uploaded++;
   }
   el('send').textContent = '发送中';
   return request('send', { data: {
-    id: item.id, media_type: item.type, media_size: item.file.size, media_name: item.file.name
+    id: item.id, media_type: type, media_size: file.size, media_name: file.name
   } });
 }
 
@@ -341,6 +430,7 @@ el('message-form').addEventListener('submit', async event => {
   const item = attachment;
   for (const id of ['send', 'file', 'remove-file', 'logout', 'voice']) el(id).disabled = true;
   el('send-error').textContent = '';
+  originalPhoto.disabled = true;
   try {
     let saved;
     if (item) {
@@ -360,6 +450,7 @@ el('message-form').addEventListener('submit', async event => {
   } finally {
     for (const id of ['send', 'file', 'remove-file', 'logout', 'voice']) el(id).disabled = false;
     send.textContent = '发送';
+    updatePhotoMode();
   }
 });
 
