@@ -30,3 +30,8 @@ async function open() {
 }
 
 open();
+
+window.addEventListener('hashchange', () => {
+  const next = new URLSearchParams(location.hash.slice(1));
+  if (next.has('user') && next.has('key')) location.reload();
+});
