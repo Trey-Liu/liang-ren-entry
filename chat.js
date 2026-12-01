@@ -1,4 +1,4 @@
-import { request } from './transport.js';
+import { hasSession, request, signOut } from './transport.js?v=2';
 
 const el = id => document.getElementById(id);
 const chunkSize = 2 * 1024 * 1024;
@@ -120,7 +120,6 @@ async function sync() {
     } catch (error) {
       if (current !== roomVersion) return;
       if ([401, 403].includes(error.status)) showLogin(member ? error.message : '');
-      else if (error.status === 404) showLogin('私密入口已过期，请重新打开分享链接。');
       else if (member) el('connection').textContent = '连接中断，正在重试';
       else el('login-error').textContent = '暂时无法连接，请重试登录。';
     } finally {
@@ -154,17 +153,12 @@ el('login-form').addEventListener('submit', async event => {
 el('logout').addEventListener('click', async () => {
   const button = el('logout');
   button.disabled = true;
+  const finished = signOut();
+  showLogin();
   try {
-    clearTimeout(syncTimer);
-    stopRecording(true);
-    await syncInFlight;
-    await request('logout', { data: {}, retry: false });
-    showLogin();
-  } catch {
-    el('send-error').textContent = '退出失败，请重试。';
+    await finished;
   } finally {
     button.disabled = false;
-    scheduleSync();
   }
 });
 
@@ -510,4 +504,4 @@ document.addEventListener('visibilitychange', () => {
   else clearTimeout(syncTimer);
 });
 window.addEventListener('online', () => { if (member) sync(); });
-sync();
+if (hasSession()) sync();
