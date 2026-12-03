@@ -1,7 +1,6 @@
-const endpoint = 'https://yhkbbnifhnkxfhuxwgiv.supabase.co/functions/v1/pages-chat-login';
-const sessionKey = 'liang-ren-entry:session:v2';
-let storedInBrowser = true;
+const endpoint = 'https://yhkbbnifhnkxfhuxwgiv.supabase.co/functions/v1/pages-chat-links';
 let memory;
+try { localStorage.removeItem('liang-ren-entry:session:v2'); } catch {}
 let refreshing;
 
 class RequestError extends Error {
@@ -11,35 +10,9 @@ class RequestError extends Error {
   }
 }
 
-function decodeSession(value) {
-  try {
-    const result = JSON.parse(value);
-    if (typeof result?.token === 'string' && typeof result.userId === 'string') return result;
-  } catch {}
-  return null;
-}
+function currentSession() { return memory; }
 
-function currentSession() {
-  if (storedInBrowser) {
-    try {
-      return decodeSession(localStorage.getItem(sessionKey));
-    } catch {
-      storedInBrowser = false;
-    }
-  }
-  return memory;
-}
-
-function saveSession(session) {
-  memory = session;
-  if (!storedInBrowser) return;
-  try {
-    if (session) localStorage.setItem(sessionKey, JSON.stringify(session));
-    else localStorage.removeItem(sessionKey);
-  } catch {
-    storedInBrowser = false;
-  }
-}
+function saveSession(session) { memory = session; }
 
 export function hasSession() {
   return Boolean(currentSession());
@@ -68,7 +41,7 @@ async function send(action, { data, params = {}, signal, raw = false }, session)
 }
 
 function requireSameAccount(session, original) {
-  if (session?.userId !== original.userId) throw new RequestError(401, '请重新登录。');
+  if (session?.userId !== original.userId) throw new RequestError(401, '请重新打开你的专属链接。');
   return session;
 }
 
@@ -91,14 +64,14 @@ function refreshSession(original) {
       throw error;
     }
   };
-  const operation = navigator.locks ? navigator.locks.request(sessionKey, refresh) : refresh();
+  const operation = refresh();
   refreshing = operation.finally(() => { refreshing = undefined; });
   return refreshing;
 }
 
 export async function request(action, options = {}) {
   const session = currentSession();
-  if (action === 'login') {
+  if (action === 'enter') {
     const result = await send(action, options);
     saveSession({ token: result.token, userId: result.member.user_id });
     return result.member;
@@ -118,9 +91,3 @@ export async function signOut() {
   if (session) await send('logout', { data: {} }, session).catch(() => {});
 }
 
-window.addEventListener('storage', event => {
-  if (event.key !== sessionKey && event.key !== null) return;
-  if (decodeSession(event.oldValue)?.userId !== decodeSession(event.newValue)?.userId || event.key === null) {
-    location.reload();
-  }
-});

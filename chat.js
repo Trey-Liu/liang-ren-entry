@@ -1,4 +1,4 @@
-import { hasSession, request, signOut } from './transport.js?v=2';
+import { hasSession, request, signOut } from './transport.js?v=3';
 
 const el = id => document.getElementById(id);
 const chunkSize = 2 * 1024 * 1024;
@@ -121,7 +121,7 @@ async function sync() {
       if (current !== roomVersion) return;
       if ([401, 403].includes(error.status)) showLogin(member ? error.message : '');
       else if (member) el('connection').textContent = '连接中断，正在重试';
-      else el('login-error').textContent = '暂时无法连接，请重试登录。';
+      else el('login-error').textContent = '暂时无法连接，请重新打开专属链接。';
     } finally {
       scheduleSync();
     }
@@ -129,32 +129,12 @@ async function sync() {
   return syncInFlight;
 }
 
-el('login-form').addEventListener('submit', async event => {
-  event.preventDefault();
-  const button = event.currentTarget.querySelector('button');
-  const form = event.currentTarget;
-  button.disabled = true;
-  el('login-error').textContent = '';
-  try {
-    await syncInFlight;
-    const data = Object.fromEntries(new FormData(form));
-    const profile = await request('login', { data, retry: false });
-    form.elements.password.value = '';
-    roomVersion++;
-    showRoom(profile);
-    await sync();
-  } catch (error) {
-    el('login-error').textContent = error.message || '无法登录，请重试。';
-  } finally {
-    button.disabled = false;
-  }
-});
-
 el('logout').addEventListener('click', async () => {
   const button = el('logout');
   button.disabled = true;
   const finished = signOut();
-  showLogin();
+  history.replaceState(null, '', location.pathname + location.search);
+  showLogin('已退出。重新打开你的专属链接即可进入。');
   try {
     await finished;
   } finally {
